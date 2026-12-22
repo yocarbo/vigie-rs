@@ -19,7 +19,7 @@ RUN apt-get update \
       qml6-module-qtquick-effects qml6-module-qt-labs-platform qml6-module-qtcore \
       qt6-webengine-dev-tools hunspell-fr hunspell-en-us \
       libgl1-mesa-dri libegl1 fonts-dejavu-core \
-      nodejs xvfb xauth dbus scrot xdotool \
+      nodejs xvfb xauth dbus scrot xdotool gdb \
  && rm -rf /var/lib/apt/lists/* \
  && curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --no-modify-path
 

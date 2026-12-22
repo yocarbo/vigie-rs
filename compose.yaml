@@ -1,0 +1,58 @@
+# Développement de vigie-rs dans l'image vigie-rs-dev (Dockerfile), code monté dans /app :
+#   docker compose up dev            compile (debug) et lance Vigie, fenêtre sur l'écran de l'hôte
+#   docker compose run --rm test     tous les tests (test/run.sh)
+#   docker compose run --rm dev bash un shell dans l'environnement (cargo, node, gdb…)
+#   docker compose run --rm dev dbus-run-session -- gdb target/debug/vigie-rs
+# Fenêtre : par X11 (XWayland sous Wayland). Une fois par session de bureau, sur l'hôte :
+#   xhost +si:localuser:root
+# Pages inspectables depuis Chrome sur l'hôte : http://localhost:9222 (protocole DevTools).
+# La configuration et les connexions restent dans le conteneur : perdues à sa suppression.
+services:
+  dev:
+    build: .
+    image: vigie-rs-dev
+    command: dbus-run-session -- cargo run
+    volumes:
+      - .:/app
+      - cargo:/usr/local/cargo/registry
+      - target:/app/target
+      - /tmp/.X11-unix:/tmp/.X11-unix
+    devices:
+      - /dev/dri # GPU de l'hôte ; à retirer sur une machine qui n'en a pas
+    ipc: host # mémoire partagée de X11 (MIT-SHM) et de Chromium
+    ports:
+      - 127.0.0.1:9222:9222
+    environment:
+      DISPLAY: ${DISPLAY:-:0}
+      QT_QPA_PLATFORM: xcb
+      VIGIE_CONFIG: ${VIGIE_CONFIG:-example/services.json}
+      VIGIE_CONSOLE: 1
+      # Sans surveillant (src/main.rs) : le processus lancé est le vrai Vigie, que gdb suit.
+      VIGIE_SUPERVISED: 1
+      RUST_BACKTRACE: 1
+      QTWEBENGINE_REMOTE_DEBUGGING: 0.0.0.0:9222
+      # Le bac à sable de Chromium ne démarre pas dans un conteneur non privilégié.
+      QTWEBENGINE_DISABLE_SANDBOX: 1
+    # gdb : ptrace est interdit par défaut dans un conteneur.
+    cap_add: [SYS_PTRACE]
+    security_opt: [seccomp=unconfined]
+    # Bridé pour que la machine reste utilisable pendant la compilation.
+    cpus: 4
+    mem_limit: 8g
+
+  test:
+    profiles: [test] # pas lancé par « docker compose up »
+    image: vigie-rs-dev
+    volumes:
+      - .:/app
+      - cargo:/usr/local/cargo/registry
+      - target:/app/target
+    cpus: 4
+    mem_limit: 8g
+
+# Les volumes de ./vigie-rs et de DEVELOPMENT.md, pas des copies au nom du projet.
+volumes:
+  cargo:
+    name: vigie-rs-cargo
+  target:
+    name: vigie-rs-target
