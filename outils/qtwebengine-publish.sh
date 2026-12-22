@@ -7,8 +7,8 @@
 # Sans GITHUB_TOKEN : dist/ seulement, à joindre à la main.
 set -eu
 cd "$(dirname "$(readlink -f "$0")")/.."
-version=$(cut -d, -f1 qtwebengine/version)
-tag=$(sh outils/qtwebengine-get.sh "$version" --tag)
+qt=$(sed 's/.*, Qt \([^,]*\),.*/\1/' qtwebengine/version)
+tag=$(sh outils/qtwebengine-get.sh "$qt" --tag)
 a=qtwebengine-linux-x86_64.tar.gz
 mkdir -p dist
 tar czf "dist/$a" --owner=0 --group=0 qtwebengine
