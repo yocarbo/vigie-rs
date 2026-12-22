@@ -160,8 +160,16 @@ ApplicationWindow {
         if (i < 0)
             return
         const old = serviceAt(i)
-        const rebuild = ["url", "recipe", "session", "user_agent"].some(
-            k => JSON.stringify(old[k] ?? null) !== JSON.stringify(svc[k] ?? null))
+        const changed = k => JSON.stringify(old[k] ?? null) !== JSON.stringify(svc[k] ?? null)
+        const rebuild = ["url", "recipe", "session", "user_agent", "client_certificate"].some(changed)
+        if (changed("client_certificate")) {
+            delete certificates[svc.id]
+            certificateChanged = svc.id
+            if (!svc.client_certificate) {
+                Backend.saveCertificatePassword(svc.id, "")
+                proposeCertificateRestart(svc.id)
+            }
+        }
         if (rebuild) {
             services.remove(i)
             services.insert(i, entry(svc))
@@ -193,6 +201,9 @@ ApplicationWindow {
         const i = indexOf(sid)
         if (i < 0)
             return
+        if (serviceAt(i).client_certificate)
+            Backend.saveCertificatePassword(sid, "")
+        delete certificates[sid]
         services.remove(i)
         if (current === sid)
             current = services.count ? services.get(0).sid : ""
@@ -327,6 +338,66 @@ ApplicationWindow {
         profileAgents[key] = svc.user_agent || ""
         configureProfile(key)
         return profiles[key]
+    }
+    // Certificat client (mTLS) d'un service : chargé dans son profil avant sa première page. Le mot de
+    // passe du fichier .p12 est dans le trousseau du bureau ; absent ou faux, Vigie le demande.
+    property var certificates: ({}) // par id de service : { subject, issuer, expiry }
+    property var certificateQueue: [] // ids des services dont le mot de passe est à demander
+    function loadCertificate(sid, password) {
+        const svc = serviceById(sid)
+        if (!svc || !svc.client_certificate)
+            return ""
+        const c = JSON.parse(Backend.loadCertificate(profileFor(svc), svc.client_certificate, password))
+        if (!c.error)
+            certificates[sid] = c
+        return c.error || ""
+    }
+    // Chromium retient jusqu'à l'arrêt la réponse donnée à un serveur (certificat ou aucun) : après un
+    // changement, il faut redémarrer Vigie.
+    property string certificateChanged: ""
+    function proposeCertificateRestart(sid) {
+        if (certificateChanged !== sid)
+            return
+        certificateChanged = ""
+        toast.show(t("Redémarre Vigie pour appliquer le changement de certificat."), t("Redémarrer"), restartVigie)
+    }
+    function startView(sid) {
+        proposeCertificateRestart(sid)
+        if (views[sid])
+            views[sid].start()
+    }
+    function askCertificatePassword() {
+        if (!locked && !certificateDialog.visible && certificateQueue.length)
+            certificateDialog.ask(certificateQueue[0])
+    }
+    function certificateRead(sid, password) {
+        const error = loadCertificate(sid, password)
+        if (error === "password") {
+            if (!certificateQueue.includes(sid))
+                certificateQueue.push(sid)
+            askCertificatePassword()
+            return
+        }
+        if (error)
+            toast.show(t("Certificat de %1 illisible : %2").arg(serviceById(sid).name).arg(serviceById(sid).client_certificate))
+        startView(sid)
+    }
+    // Un serveur demande un certificat : celui du service, et seulement pour son domaine, pour ne pas
+    // donner l'identité de l'utilisateur à un site tiers.
+    function selectCertificate(svc, selection) {
+        const c = certificates[svc.id]
+        // Qt donne l'hôte sans protocole : « //hôte:port ».
+        const host = String(selection.host).split("/").pop()
+        const ok = !!c && sameDomain("https://" + host, info(svc).domain)
+        for (let i = 0; ok && i < selection.certificates.length; i++) {
+            const o = selection.certificates[i]
+            if (o.subject === c.subject && o.issuer === c.issuer && o.expiryDate.getTime() === c.expiry) {
+                selection.select(i)
+                return
+            }
+        }
+        console.log(`[${svc.name}] certificat demandé par ${host} : aucun présenté`)
+        selection.selectNone()
     }
     // Version stable actuelle de Chrome (API publique de Google), au plus une fois par semaine.
     function checkChromeVersion() {
@@ -807,7 +878,10 @@ ApplicationWindow {
         if (settings.lock_enabled && settings.lock_hash)
             locked = true
     }
-    onLockedChanged: console.log(locked ? "verrouillé" : "déverrouillé")
+    onLockedChanged: {
+        console.log(locked ? "verrouillé" : "déverrouillé")
+        askCertificatePassword()
+    }
     Timer {
         id: lockTimer
         interval: Math.max(1, root.settings.lock_minutes) * 60000
@@ -1060,6 +1134,76 @@ ApplicationWindow {
         onAccepted: root.quit()
     }
 
+    // Mot de passe d'un certificat client ; Annuler : le service se charge sans certificat.
+    Dialog {
+        id: certificateDialog
+        property string sid: ""
+        function ask(id) {
+            sid = id
+            certificateField.text = ""
+            certificateError.text = ""
+            open()
+            certificateField.forceActiveFocus()
+        }
+        function submit() {
+            const error = root.loadCertificate(sid, certificateField.text)
+            if (error) {
+                certificateError.text = error === "file" ? root.t("Fichier illisible.")
+                    : root.t("Mot de passe incorrect, ou format de fichier non pris en charge.")
+                certificateField.selectAll()
+                return
+            }
+            if (certificateField.text)
+                Backend.saveCertificatePassword(sid, certificateField.text)
+            close()
+        }
+        anchors.centerIn: Overlay.overlay
+        modal: true
+        closePolicy: Popup.CloseOnEscape
+        title: root.t("Certificat de %1").arg((root.serviceById(sid) || {}).name || "")
+        width: 400
+        ColumnLayout {
+            width: parent.width
+            Label {
+                Layout.fillWidth: true
+                text: root.t("Mot de passe du fichier .p12. Vigie le garde dans le trousseau du bureau, s'il y en a un.")
+                wrapMode: Text.WordWrap
+            }
+            TextField {
+                id: certificateField
+                Layout.fillWidth: true
+                echoMode: TextInput.Password
+                placeholderText: root.t("Mot de passe")
+                onAccepted: certificateDialog.submit()
+            }
+            Label {
+                id: certificateError
+                Layout.fillWidth: true
+                color: "#c01c28"
+                visible: text !== ""
+                wrapMode: Text.WordWrap
+            }
+        }
+        footer: DialogButtonBox {
+            Button {
+                text: root.t("Annuler")
+                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+            }
+            Button {
+                text: root.t("Ouvrir")
+                highlighted: true
+                DialogButtonBox.buttonRole: DialogButtonBox.ActionRole
+                onClicked: certificateDialog.submit()
+            }
+        }
+        onClosed: {
+            certificateField.text = ""
+            root.certificateQueue = root.certificateQueue.filter(id => id !== sid)
+            root.startView(sid)
+            root.askCertificatePassword()
+        }
+    }
+
     // Micro et caméra : une petite fenêtre par service qui demande, au-dessus de la fenêtre qui demande.
     property var mediaWindows: []
     Component {
@@ -1156,6 +1300,9 @@ ApplicationWindow {
         function onNotificationClicked(id) {
             root.openNotification(root.sent[id])
             delete root.sent[id]
+        }
+        function onCertificatePassword(id, password) {
+            root.certificateRead(id, password)
         }
         function onUpdateChecked(kind, version, url, error) {
             root.updateChecked(kind, version, url, error)

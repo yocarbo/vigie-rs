@@ -1,6 +1,7 @@
 // Ajout ou modification d'un service.
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Dialogs
 import QtQuick.Layouts
 import Vigie
 
@@ -10,6 +11,7 @@ Page {
     property var service: ({})
     property bool isNew: true
     readonly property bool navBarDefault: app.settings.nav_bar === "always"
+    property string certificate: service.client_certificate || ""
     signal done
     signal back
 
@@ -56,6 +58,7 @@ Page {
         set("new_windows", ["", "browser", "internal"][newWindows.currentIndex])
         set("session", session.text.trim())
         set("user_agent", userAgent.text.trim())
+        set("client_certificate", certificate)
         set("reload_shortcut", reloadShortcut.text.trim())
         if (darkMode.currentIndex === 0)
             delete svc.dark_mode
@@ -307,6 +310,29 @@ Page {
                 placeholderText: editor.t("par défaut : celui des paramètres")
             }
             Label {
+                text: editor.t("Certificat client")
+            }
+            RowLayout {
+                Label {
+                    Layout.fillWidth: true
+                    text: editor.certificate ? editor.certificate.split("/").pop() : editor.t("aucun")
+                    elide: Text.ElideMiddle
+                    opacity: 0.75
+                }
+                Button {
+                    text: editor.t("Choisir…")
+                    onClicked: certificateDialog.open()
+                }
+                Button {
+                    visible: editor.certificate !== ""
+                    text: editor.t("Retirer")
+                    onClicked: editor.certificate = ""
+                }
+            }
+            Hint {
+                text: editor.t("Pour un site qui demande un certificat (mTLS) : un fichier .p12 ou .pfx, à laisser à sa place. Vigie demande son mot de passe au chargement du service, et ne présente le certificat qu'au domaine de celui-ci.")
+            }
+            Label {
                 text: editor.t("Raccourci pour recharger")
             }
             TextField {
@@ -345,6 +371,14 @@ Page {
                 onClicked: editor.save()
             }
         }
+    }
+
+    FileDialog {
+        id: certificateDialog
+        title: editor.t("Certificat client")
+        nameFilters: [editor.t("Certificats (*.p12 *.pfx)")]
+        onAccepted: editor.certificate = decodeURIComponent(
+            String(selectedFile).replace(/^file:\/\/\/([A-Za-z]:)/, "$1").replace(/^file:\/\//, ""))
     }
 
     Dialog {

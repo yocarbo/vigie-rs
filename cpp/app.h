@@ -1,10 +1,18 @@
 #pragma once
 #include <memory>
 
+#include <QtCore/QDateTime>
+#include <QtCore/QFile>
+#include <QtCore/QJsonDocument>
+#include <QtCore/QJsonObject>
 #include <QtCore/QString>
 #include <QtGui/QIcon>
 #include <QtGui/QStyleHints>
+#include <QtNetwork/QSslCertificate>
+#include <QtNetwork/QSslKey>
 #include <QtWidgets/QApplication>
+#include <QtWebEngineCore/qwebengineclientcertificatestore.h>
+#include <QtWebEngineQuick/qquickwebengineprofile.h>
 #include <QtWebEngineQuick/qtwebenginequickglobal.h>
 
 inline void vigie_prepare()
@@ -42,6 +50,29 @@ inline void vigie_window_icon(const QString &dir)
     if (icon.availableSizes().isEmpty())
         icon = QIcon::fromTheme(QStringLiteral("io.github.vigie_rs"));
     QApplication::setWindowIcon(icon);
+}
+
+// Certificat client (mTLS) d'un fichier .p12, ajouté au profil, en mémoire seulement. Renvoie en JSON de quoi
+// le reconnaître quand un serveur en demande un, ou `{"error": "file" | "password"}`.
+inline QString vigie_load_certificate(QObject *object, const QString &path, const QString &password)
+{
+    const auto json = [](const QJsonObject &o) {
+        return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
+    };
+    auto *profile = qobject_cast<QQuickWebEngineProfile *>(object);
+    QFile file(path);
+    if (!profile || !file.open(QIODevice::ReadOnly))
+        return json({{"error", "file"}});
+    QSslKey key;
+    QSslCertificate certificate;
+    if (!QSslCertificate::importPkcs12(&file, &key, &certificate, nullptr, password.toUtf8()) || key.isNull())
+        return json({{"error", "password"}});
+    auto *store = profile->clientCertificateStore();
+    store->remove(certificate); // déjà là si la vue du service est recréée
+    store->add(certificate, key);
+    return json({{"subject", certificate.subjectDisplayName()},
+                 {"issuer", certificate.issuerDisplayName()},
+                 {"expiry", certificate.expiryDate().toMSecsSinceEpoch()}});
 }
 
 inline int vigie_exec()

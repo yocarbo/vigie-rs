@@ -7,7 +7,8 @@ app=
 srv=
 monitor=
 google=
-trap 'kill $app $srv $monitor $google 2>/dev/null || true' EXIT
+mtls=
+trap 'kill $app $srv $monitor $google $mtls 2>/dev/null || true' EXIT
 fail() { echo "ÉCHEC : $1"; cat "$log"; exit 1; }
 # Recherche de fenêtres réessayée : xdotool s'arrête net (BadWindow) quand une fenêtre disparaît
 # pendant qu'il la lit, ce que Qt fait au démarrage ; sur une machine lente (GitHub), ça arrive.
@@ -341,6 +342,44 @@ wait_log 'code à deux facteurs copié' || fail 'code à deux facteurs : non cop
 stop
 rm -f example/.code.json
 echo 'ok : code à deux facteurs copié'
+
+# Certificat client (mTLS) : demandé par un serveur HTTPS local, présenté par le seul service qui en a
+# un, à son seul domaine. Mot de passe du .p12 : un mauvais est refusé, le bon charge la page.
+tls=target/mtls
+rm -rf $tls
+mkdir -p $tls
+openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=localhost -keyout $tls/serveur.key -out $tls/serveur.crt 2>/dev/null
+openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=client-vigie -keyout $tls/client.key -out $tls/client.crt 2>/dev/null
+openssl pkcs12 -export -inkey $tls/client.key -in $tls/client.crt -passout pass:secret -out $tls/client.p12
+node -e "const fs = require('fs'), d = '$tls/';
+require('https').createServer({ key: fs.readFileSync(d + 'serveur.key'), cert: fs.readFileSync(d + 'serveur.crt'), requestCert: true, rejectUnauthorized: false }, (q, r) => {
+  const cn = q.socket.getPeerCertificate().subject?.CN ?? 'aucun';
+  r.setHeader('access-control-allow-origin', '*');
+  r.setHeader('content-type', 'text/html');
+  r.end(q.url === '/cn' ? cn : '<script>console.log(\"MTLS ' + cn + '\"); fetch(\"https://127.0.0.1:8443/cn\").then(r => r.text()).then(t => console.log(\"MTLS tiers \" + t))</script>');
+}).listen(8443)" &
+mtls=$!
+printf '{"last_service": "avec", "services": [{"id": "avec", "name": "Avec", "url": "https://localhost:8443/", "client_certificate": "%s"}, {"id": "sans", "name": "Sans", "url": "https://localhost:8443/"}]}\n' "$PWD/$tls/client.p12" >example/.mtls.json
+# Certificat du serveur de test signé par lui-même.
+export VIGIE_CONSOLE=1 QTWEBENGINE_CHROMIUM_FLAGS=--ignore-certificate-errors
+start example/.mtls.json
+wait_log '[Sans] console : MTLS aucun' || fail 'mTLS : le service sans certificat ne se charge pas'
+sleep 1
+! grep -qF '[Avec] console : MTLS' "$log" || fail 'mTLS : page chargée avant le mot de passe'
+xdotool type --delay 50 'mauvais'
+xdotool key Return
+sleep 1
+! grep -qF '[Avec] console : MTLS' "$log" || fail 'mTLS : mauvais mot de passe accepté'
+xdotool type --delay 50 'secret'
+xdotool key Return
+wait_log '[Avec] console : MTLS client-vigie' || fail 'mTLS : certificat non présenté'
+wait_log '[Avec] console : MTLS tiers aucun' || fail 'mTLS : certificat présenté à un autre domaine'
+! grep -q secret example/.mtls.json || fail 'mTLS : mot de passe écrit dans la configuration'
+stop
+unset VIGIE_CONSOLE QTWEBENGINE_CHROMIUM_FLAGS
+kill $mtls
+rm -rf example/.mtls.json $tls
+echo 'ok : certificat client (mot de passe, un seul service, son seul domaine)'
 
 # Verrouillage (mot de passe « secret ») : verrouillé au démarrage, un mauvais mot de passe ne
 # déverrouille pas, le bon si.

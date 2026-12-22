@@ -26,6 +26,7 @@ fn main() {
         .files(["src/backend.rs", "src/qtapp.rs"])
         .include_dir("cpp")
         .qt_module("Gui")
+        .qt_module("Network")
         .qt_module("Widgets")
         .qt_module("Quick")
         .qt_module("WebEngineQuick")
