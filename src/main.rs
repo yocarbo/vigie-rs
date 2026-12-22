@@ -59,7 +59,9 @@ fn chromium_settings(config: &config::Config) {
     } else {
         // Vidéo décodée par la carte graphique (VA-API, dont le H.265 des caméras) : sur OpenGL,
         // celui de Qt, Chromium ne l'autorise qu'avec cette option. Sans effet sur le Qt WebEngine
-        // du système, compilé sans VA-API.
+        // du système, compilé sans VA-API. Pas d'encodage matériel (AcceleratedVideoEncoder) : Qt
+        // WebEngine n'alloue pas les tampons d'images qu'il demande, et une image de canvas encodée
+        // en H.264 fait planter Vigie (le GPU de Chromium tourne dans son processus).
         features.push("AcceleratedVideoDecodeLinuxGL");
     }
     // Une seule liste : Chromium ne garde que la dernière --enable-features.
@@ -112,9 +114,29 @@ fn supervise() {
         return;
     }
     let Some(exe) = update::exe() else { return };
+    // Le vrai Vigie dans sa propre unité systemd, qui survit à l'une de ses pages tuée par le noyau
+    // faute de mémoire (Vigie la recharge) : KDE le lance dans un service que systemd arrête alors en
+    // entier (OOMPolicy=stop par défaut). Sans systemd (conteneur, ancienne version), lancé tel quel.
+    const SCOPE: [&str; 6] = ["--user", "--scope", "--quiet", "--collect", "-p", "OOMPolicy=continue"];
+    let scope = std::process::Command::new("systemd-run")
+        .args(SCOPE)
+        .arg("true")
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success());
     let mut crashes: Vec<Instant> = Vec::new();
+    let mut launches = 0;
     loop {
-        let mut cmd = std::process::Command::new(&exe);
+        launches += 1;
+        let mut cmd = if scope {
+            let mut cmd = std::process::Command::new("systemd-run");
+            let unit = format!("--unit=app-io.github.vigie_rs-{}-{launches}.scope", std::process::id());
+            cmd.args(SCOPE).args(["--description=Vigie", unit.as_str(), "--"]).arg(&exe);
+            cmd
+        } else {
+            std::process::Command::new(&exe)
+        };
         cmd.args(std::env::args_os().skip(1)).env(SUPERVISED, "1");
         // Arrêté avec son surveillant, même tué sans pouvoir passer de signal (SIGKILL).
         unsafe {
@@ -125,14 +147,14 @@ fn supervise() {
         }
         let mut child = match cmd.spawn() {
             Ok(child) => child,
-            Err(e) if crashes.is_empty() => return eprintln!("Vigie lancé sans surveillance : {e}"),
+            Err(e) if launches == 1 => return eprintln!("Vigie lancé sans surveillance : {e}"),
             Err(e) => {
                 eprintln!("Vigie non relancé : {e}");
                 std::process::exit(1);
             }
         };
         CHILD.store(child.id() as i32, Ordering::Relaxed);
-        if crashes.is_empty() {
+        if launches == 1 {
             for sig in STOP {
                 unsafe { libc::signal(sig, forward as *const () as libc::sighandler_t) };
             }
