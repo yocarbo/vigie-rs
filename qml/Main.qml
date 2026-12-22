@@ -765,12 +765,16 @@ ApplicationWindow {
                     app: root, svc: svc, permission: permission, transientParent: window || root }))
             break
         }
-        // Partage d'écran : demandé à chaque fois, jamais retenu (comme Chrome). Sous Wayland, le
-        // système demande ensuite quel écran ou quelle fenêtre ; sous X11, c'est l'écran principal.
+        // Partage d'écran. Sous Wayland, accordé : le système demande ensuite quel écran ou quelle
+        // fenêtre, à chaque fois, et on peut y annuler ; la question de Vigie faisait doublon. Sous X11,
+        // rien d'autre ne demande (c'est l'écran principal) : demandé à chaque fois, jamais retenu.
         case T.DesktopVideoCapture:
         case T.DesktopAudioVideoCapture:
-            mediaWindows = mediaWindows.concat(permissionWindow.createObject(root, {
-                app: root, svc: svc, permission: permission, transientParent: window || root }))
+            if (Qt.platform.pluginName.startsWith("wayland"))
+                permission.grant()
+            else
+                mediaWindows = mediaWindows.concat(permissionWindow.createObject(root, {
+                    app: root, svc: svc, permission: permission, transientParent: window || root }))
             break
         default:
             permission.deny()
