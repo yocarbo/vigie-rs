@@ -33,9 +33,9 @@ jobs:
       # locales) que l'archive ne pourrait plus copier.
       - name: Qt WebEngine de Vigie (H.265, partage d'écran sous Wayland)
         run: |
-          v=$(docker run --rm vigie-rs-dev dpkg-query -W -f '${Version}' libqt6webenginecore6)
+          v=$(docker run --rm vigie-rs-dev dpkg-query -W -f '${Version}' libqt6webenginecore6 | cut -d+ -f1)
           sh outils/qtwebengine-get.sh "$v" \
-            || echo "::warning::Pas de Qt WebEngine de Vigie pour $v : l'archive utilisera celui du système (ni H.265, ni partage d'écran sous Wayland)."
+            || echo "::warning::Pas de Qt WebEngine de Vigie pour Qt $v : l'archive utilisera celui du système (ni H.265, ni partage d'écran sous Wayland)."
 
       - name: Compilation
         run: >

@@ -10,8 +10,8 @@
 # Services : ~/.config/vigie-rs/settings.json (autre fichier : VIGIE_CONFIG=chemin ./vigie-rs).
 # Prérequis hôte (Debian, Ubuntu) : Qt 6 WebEngine et ses modules QML, voir QT_PACKAGES.
 # Vigie embarque son propre Qt WebEngine (qtwebengine/, avec VA-API pour le H.265 et PipeWire pour
-# partager l'écran sous Wayland), refait après chaque mise à jour de celui d'Ubuntu : téléchargé depuis
-# GitHub (outils/qtwebengine-get.sh), sinon recompilé, plusieurs heures (outils/qtwebengine.sh).
+# partager l'écran sous Wayland), celui de Qt, plus récent que celui d'Ubuntu : téléchargé depuis
+# GitHub (outils/qtwebengine-get.sh), sinon recompilé, une nuit (outils/qtwebengine.sh).
 set -eu
 cd "$(dirname "$(readlink -f "$0")")"
 prefix=${PREFIX:-/usr}
@@ -51,17 +51,19 @@ build() {
   fi
 }
 
-# Qt WebEngine embarqué dans qtwebengine/ (outils/qtwebengine.sh) : celui d'Ubuntu, recompilé avec
-# VA-API pour le H.265 et PipeWire. Refait quand Ubuntu met à jour le sien (correctifs de sécurité) :
-# téléchargé depuis GitHub s'il y est déjà publié, sinon recompilé ici, plusieurs heures. En cas
-# d'échec, Vigie prend celui du système.
+# Qt WebEngine embarqué dans qtwebengine/ (outils/qtwebengine.sh) : celui de Qt (version dans
+# outils/qtwebengine-get.sh), compilé contre le Qt du système avec VA-API pour le H.265 et PipeWire.
+# Refait quand sa version change ou quand Ubuntu change de Qt : téléchargé depuis GitHub s'il y est
+# déjà publié, sinon recompilé ici, une nuit. En cas d'échec, Vigie prend celui du système.
 webengine() {
-  want=$(dpkg-query -W -f '${Version}' libqt6webenginecore6 2>/dev/null) || return 0
-  # Version, options et révision (outils/qtwebengine.sh) : un changement le fait aussi refaire.
-  [ "$(cat qtwebengine/version 2>/dev/null)" = "$want, VA-API, PipeWire, r3" ] && return 0
-  step "Téléchargement de Qt WebEngine $want (VA-API et PipeWire), pour Vigie…"
-  sh outils/qtwebengine-get.sh "$want" && return 0
-  step "Recompilation de Qt WebEngine $want avec VA-API et PipeWire, pour Vigie (plusieurs heures)…"
+  qt=$(dpkg-query -W -f '${Version}' libqt6webenginecore6 2>/dev/null | cut -d+ -f1)
+  [ -n "$qt" ] || return 0
+  # Version, Qt, options et révision (outils/qtwebengine-get.sh) : un changement le fait refaire.
+  want=$(sh outils/qtwebengine-get.sh "$qt" --want)
+  [ "$(cat qtwebengine/version 2>/dev/null)" = "$want" ] && return 0
+  step "Téléchargement de Qt WebEngine $want, pour Vigie…"
+  sh outils/qtwebengine-get.sh "$qt" && return 0
+  step "Recompilation de Qt WebEngine $want, pour Vigie (une nuit)…"
   # Nommé : une seconde recompilation en même temps est refusée (même dossier /build). Bridé
   # (8 Go sans swap, 1 tâche, priorité minimale) pour que la machine reste utilisable : plus
   # lent, et c'est la compilation qui est tuée si la mémoire manque, pas le bureau. Certains

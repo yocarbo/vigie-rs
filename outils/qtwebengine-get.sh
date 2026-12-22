@@ -1,16 +1,21 @@
 #!/bin/sh
 # Qt WebEngine de Vigie déjà compilé (outils/qtwebengine.sh), publié sur GitHub dans la pré-release
-# « qtwebengine-<version d'Ubuntu>-vaapi-pipewire-r3 » : téléchargé dans qtwebengine/ au lieu d'être recompilé, par
-# ./vigie-rs et pour les archives de release. Échoue s'il n'y en a pas pour cette version d'Ubuntu.
-#   sh outils/qtwebengine-get.sh <version du paquet libqt6webenginecore6>
-# Avec --tag : le tag de la pré-release, si qtwebengine/ est bien celui attendu (pour la publier,
+# « qtwebengine-<version>-qt<Qt du système>-vaapi-pipewire-r4 » : téléchargé dans qtwebengine/ au lieu
+# d'être recompilé, par ./vigie-rs et pour les archives de release. Échoue s'il n'y en a pas pour ce Qt.
+#   sh outils/qtwebengine-get.sh <version de Qt du système, 6.10.2 par exemple>
+# Le moteur tient au Qt contre lequel il est compilé (API privées) : un autre Qt, un autre moteur.
+# Avec --want : le contenu attendu de qtwebengine/version, sans rien télécharger. Avec --tag : le tag de la pré-release, si qtwebengine/ est bien celui attendu (pour la publier,
 # outils/qtwebengine-publish.sh).
 set -eu
-want="$1, VA-API, PipeWire, r3"
-# Ni « + », ni « ~ », ni « : » dans un tag git. Les options et la révision (rN, changée avec les
+# Version de Qt WebEngine (celles de download.qt.io/official_releases/qtwebengine ; l'empreinte de
+# ses sources est dans outils/qtwebengine.sh). r4 : les modifications de Chromium, voir ce script.
+engine=6.140.1
+want="$engine, Qt $1, VA-API, PipeWire, r4"
+[ "${2:-}" = --want ] && { echo "$want"; exit 0; }
+# Les options et la révision (rN, changée avec les
 # modifications de Chromium ou une publication ratée) y sont aussi : une release immuable ne rend pas
 # son tag, même supprimée.
-tag=qtwebengine-$(printf %s "$1" | tr '+~:' '___')-vaapi-pipewire-r3
+tag=qtwebengine-$engine-qt$1-vaapi-pipewire-r4
 if [ "${2:-}" = --tag ]; then
   [ "$(cat qtwebengine/version 2>/dev/null)" = "$want" ] || { echo "qtwebengine/ n'est pas $want."; exit 1; }
   echo "$tag"
