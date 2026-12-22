@@ -37,10 +37,17 @@ ApplicationWindow {
                 console.log(`[${win.service.name}] console : ${message}`)
         }
         onNavigationRequested: request => {
-            if (request.isMainFrame && win.app.googlePage(win.service, request.url, web))
+            const rejected = request.isMainFrame && win.app.googlePage(win.service, request.url, web)
+            if (win.app.logConsole && request.isMainFrame)
+                console.log(`[${win.service.name}] fenêtre : navigation ${rejected ? "relancée (Google)" : "acceptée"} ${String(request.url).split(/[?#]/)[0]}`)
+            if (rejected)
                 request.reject()
         }
+        onRenderProcessTerminated: (status, code) => console.log(`[${win.service.name}] fenêtre : processus de la page arrêté (${status}, ${code})`)
         onLoadingChanged: info => {
+            if (win.app.logConsole)
+                console.log(`[${win.service.name}] fenêtre : ${["début", "arrêt", "page", "échec"][info.status]} ${String(info.url).split(/[?#]/)[0]}`
+                    + (info.status === WebEngineLoadingInfo.LoadFailedStatus ? ` (erreur ${info.errorCode} ${info.errorString})` : ""))
             if (info.status === WebEngineLoadingInfo.LoadSucceededStatus)
                 win.app.googlePageLoaded(win.service, web, info.url)
         }
