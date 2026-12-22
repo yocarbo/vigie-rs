@@ -383,6 +383,7 @@ Item {
                 onNewWindowRequested: request => view.app.newWindow(view.svc, web.profile, request)
                 property var webAuthWindow: null
                 onWebAuthUxRequested: request => view.app.webAuth(web, request)
+                onSelectClientCertificate: selection => view.app.selectCertificate(view.svc, selection)
                 onNavigationRequested: request => {
                     if (!request.isMainFrame)
                         return
@@ -623,6 +624,13 @@ Item {
         // Posé une fois, avant la première page : le profil porte la session du service.
         web.profile = app.profileFor(svc)
         installScripts()
+        if (svc.client_certificate)
+            Backend.readCertificatePassword(sid) // puis start()
+        else
+            start()
+    }
+    // Première page, une fois le certificat client du service chargé s'il en a un.
+    function start() {
         if (svc.hibernate && app.settings.hibernate_on_start && !visible)
             pendingUrl = svc.url
         else

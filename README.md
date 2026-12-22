@@ -89,6 +89,7 @@ Click its icon in Settings → Services, or right-click it → Edit. Its options
 - **New windows**: automatic (sign-in and call windows open in Vigie, other links in your browser), always in your browser, or always in Vigie;
 - **Hibernation** frees memory: the service is unloaded some minutes after you leave it (Settings → General), and reloads when you come back. **Freeze in the background** frees the processor: the service is frozen as soon as you show another one, and picks up at once, where it was. Neither gets messages meanwhile: keep them for dashboards, cameras or news, not for messaging. Both can be on together;
 - **Microphone** and **Camera**, each its own: ask, allow or deny without asking again;
+- **Client certificate** (Advanced tab), for a site that requires one (mTLS): choose its `.p12` or `.pfx` file. Vigie asks for the file's password once and keeps it in the desktop's keyring (GNOME Keyring, KWallet), never in its settings. Only this service presents the certificate, and only to its own domain. Changing it takes effect after restarting Vigie. Don't share its session with another service on the same server: whichever loads first decides for both;
 - dark mode, user agent, reload shortcut.
 
 ### Settings

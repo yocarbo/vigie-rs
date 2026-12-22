@@ -103,6 +103,27 @@ pub mod qobject {
         #[cxx_name = "checkPassword"]
         fn check_password(self: &Backend, password: &QString, hash: &QString) -> bool;
 
+        /// Certificat client (mTLS) `.p12` ajouté au profil web : `{"subject", "issuer", "expiry"}`,
+        /// ou `{"error": "file" | "password"}`.
+        #[qinvokable]
+        #[cxx_name = "loadCertificate"]
+        unsafe fn load_certificate(self: &Backend, profile: *mut QObject, path: &QString, password: &QString) -> QString;
+
+        /// Mot de passe du certificat du service `id`, lu dans le trousseau du bureau en tâche de fond ;
+        /// réponse par `certificatePassword`, vide s'il n'y est pas.
+        #[qinvokable]
+        #[cxx_name = "readCertificatePassword"]
+        fn read_certificate_password(self: Pin<&mut Backend>, id: &QString);
+
+        /// L'enregistre dans le trousseau (vide : l'en retire), en tâche de fond.
+        #[qinvokable]
+        #[cxx_name = "saveCertificatePassword"]
+        fn save_certificate_password(self: &Backend, id: &QString, password: &QString);
+
+        #[qsignal]
+        #[cxx_name = "certificatePassword"]
+        fn certificate_password(self: Pin<&mut Backend>, id: QString, password: QString);
+
         /// Texte de l'interface (écrit en français) dans la langue `lang`.
         #[qinvokable]
         #[cxx_name = "translate"]
@@ -438,6 +459,41 @@ impl qobject::Backend {
 
     pub fn check_password(&self, password: &QString, hash: &QString) -> bool {
         check_password(&password.to_string(), &hash.to_string())
+    }
+
+    /// # Safety
+    /// `profile` vient du QML : nul, ou un objet Qt vivant.
+    pub unsafe fn load_certificate(&self, profile: *mut cxx_qt::QObject, path: &QString, password: &QString) -> QString {
+        crate::qtapp::ffi::vigie_load_certificate(profile, path, password)
+    }
+
+    pub fn read_certificate_password(self: Pin<&mut Self>, id: &QString) {
+        use cxx_qt::Threading;
+        let (qt, id) = (self.qt_thread(), id.to_string());
+        std::thread::spawn(move || {
+            #[cfg(target_os = "linux")]
+            let password = crate::dbus::read_secret(&id).unwrap_or_else(|e| {
+                eprintln!("trousseau : {e}");
+                None
+            });
+            #[cfg(not(target_os = "linux"))]
+            let password: Option<String> = None;
+            let _ = qt.queue(move |b| b.certificate_password(q(id), q(password.unwrap_or_default())));
+        });
+    }
+
+    pub fn save_certificate_password(&self, id: &QString, password: &QString) {
+        #[cfg(target_os = "linux")]
+        {
+            let (id, password) = (id.to_string(), password.to_string());
+            std::thread::spawn(move || {
+                if let Err(e) = crate::dbus::save_secret(&id, &password) {
+                    eprintln!("trousseau : {e}");
+                }
+            });
+        }
+        #[cfg(not(target_os = "linux"))]
+        let _ = (id, password);
     }
 
     pub fn translate(&self, text: &QString, lang: &QString) -> QString {

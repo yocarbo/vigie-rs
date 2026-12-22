@@ -31,6 +31,7 @@ ApplicationWindow {
         onNewWindowRequested: request => win.app.newWindow(win.service, win.profile, request)
         property var webAuthWindow: null
         onWebAuthUxRequested: request => win.app.webAuth(web, request)
+        onSelectClientCertificate: selection => win.app.selectCertificate(win.service, selection)
         onJavaScriptConsoleMessage: (level, message) => {
             win.app.webAuthMessage(web, message)
             if (win.app.logConsole)
