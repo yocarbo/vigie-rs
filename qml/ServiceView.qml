@@ -207,6 +207,30 @@ Item {
     })()`
     // Monde de la page : window.vigie, micro et caméra. Monde isolé : QWebChannel puis la recipe
     // (absente si aucune).
+    // VIGIE_CONSOLE : les requêtes de la page qui échouent (XHR et fetch : pas de réponse, ou réponse
+    // 4xx/5xx), sans leurs paramètres, et les passages hors ligne/en ligne vus par la page. Pour
+    // distinguer, dans la sortie, une coupure du réseau d'un refus du serveur (« Aucune connexion » de Gmail).
+    readonly property string netTraceScript: `(() => {
+  const log = (what, url) => console.log('NET ' + new Date().toISOString() + ' ' + what + ' '
+    + String(url).split(/[?#]/)[0] + ' onLine=' + navigator.onLine + ' visible=' + !document.hidden);
+  for (const e of ['online', 'offline'])
+    addEventListener(e, () => log(e, location.href));
+  const open = XMLHttpRequest.prototype.open;
+  XMLHttpRequest.prototype.open = function (method, url) {
+    for (const e of ['error', 'timeout'])
+      this.addEventListener(e, () => log('xhr ' + e, url));
+    this.addEventListener('load', () => this.status >= 400 && log('xhr ' + this.status, url));
+    return open.apply(this, arguments);
+  };
+  const f = window.fetch;
+  window.fetch = function (input) {
+    const url = input && input.url || input;
+    const p = f.apply(this, arguments);
+    p.then(r => r.status >= 400 && log('fetch ' + r.status, url),
+      e => e.name !== 'AbortError' && log('fetch ' + e.name, url));
+    return p;
+  };
+})()`
     function installScripts() {
         web.userScripts.clear()
         web.userScripts.insert(script("vigie-page", {
@@ -221,6 +245,13 @@ Item {
             worldId: WebEngineScript.MainWorld,
             runsOnSubFrames: true,
         }))
+        if (app.logConsole)
+            web.userScripts.insert(script("vigie-net", {
+                sourceCode: netTraceScript,
+                injectionPoint: WebEngineScript.DocumentCreation,
+                worldId: WebEngineScript.MainWorld,
+                runsOnSubFrames: false,
+            }))
         const code = Backend.recipeScript(json, darkFor)
         if (!code)
             return
@@ -362,6 +393,12 @@ Item {
                         request.reject()
                 }
                 onLoadingChanged: info => {
+                    // VIGIE_CONSOLE : la page chargée ou en échec (sans ses paramètres), pour voir dans
+                    // la sortie une déconnexion (page de connexion) ou une erreur réseau.
+                    if (view.app.logConsole && info.status !== WebEngineLoadingInfo.LoadStartedStatus)
+                        console.log(`[${view.svc.name}] page : ${String(info.url).split(/[?#]/)[0]}`
+                            + (info.status === WebEngineLoadingInfo.LoadFailedStatus
+                                ? ` (erreur ${info.errorCode} ${info.errorString})` : ""))
                     if (info.status === WebEngineLoadingInfo.LoadSucceededStatus) {
                         retry.failed = false
                         retry.tries = 0
@@ -409,6 +446,11 @@ Item {
                         console.log(`[${view.svc.name}] console : ${message}`)
                 }
                 onRenderProcessTerminated: (status, code) => {
+                    // La veille prolongée arrête elle-même le processus (fin normale) : recharger
+                    // réveillait la page, remise en veille 30 s plus tard, et ainsi de suite.
+                    if (status === WebEngineView.NormalTerminationStatus
+                            || web.lifecycleState === WebEngineView.LifecycleState.Discarded)
+                        return
                     console.log(`[${view.svc.name}] processus de la page arrêté (${status}), rechargement`)
                     reloadTimer.start()
                 }
